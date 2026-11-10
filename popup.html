@@ -1,0 +1,383 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Moodle → Notion</title>
+<style>
+  /* ---------- Tokens ---------- */
+  @property --a{syntax:"<angle>";inherits:false;initial-value:0deg}
+  :root{
+    color-scheme:light dark;
+    --bg:#fbf7f4; --surface:rgba(255,255,255,.78); --surface-solid:#ffffff; --stroke:rgba(30,20,10,.07);
+    --text:#1a1512; --muted:#6b625c; --faint:rgba(26,21,18,.6); --fill:rgba(120,100,90,.1); --fill-2:rgba(120,100,90,.17);
+    --accent:#c8460f; --accent-soft:rgba(240,90,40,.12);
+    --grad:linear-gradient(135deg,#e04a16 0%,#d4325f 100%);
+    --aurora-1:rgba(255,122,69,.35); --aurora-2:rgba(255,61,129,.18); --aurora-3:rgba(124,92,255,.14);
+    --ok:#1f7a35; --ok-soft:rgba(52,199,89,.14); --warn:#a05a00; --warn-soft:rgba(255,149,0,.16); --danger:#d70015; --danger-soft:rgba(255,59,48,.12);
+    --glass:rgba(255,255,255,.3); --lens:rgba(255,255,255,.6); --rim:.95;
+    --glass-shadow:0 8px 24px rgba(60,30,10,.12),0 2px 6px rgba(60,30,10,.06),inset 0 1px 1px rgba(255,255,255,.9),inset 0 -1px 1px rgba(255,255,255,.4),inset 0 0 14px rgba(255,255,255,.25);
+    --shadow:0 1px 2px rgba(60,30,10,.04),0 6px 18px rgba(60,30,10,.06);
+    --focus:0 0 0 3px rgba(224,74,22,.35);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#110c0a; --surface:rgba(255,255,255,.055); --surface-solid:#211a17; --stroke:rgba(255,255,255,.07);
+      --text:#f6f1ec; --muted:#a8a19b; --faint:rgba(246,241,236,.55); --fill:rgba(255,255,255,.07); --fill-2:rgba(255,255,255,.12);
+      --accent:#ff8a50; --accent-soft:rgba(255,122,69,.16);
+      --aurora-1:rgba(255,106,43,.32); --aurora-2:rgba(255,61,129,.16); --aurora-3:rgba(124,92,255,.16);
+      --ok:#30d158; --ok-soft:rgba(48,209,88,.16); --warn:#ffb340; --warn-soft:rgba(255,179,64,.16); --danger:#ff6961; --danger-soft:rgba(255,105,97,.16);
+      --glass:rgba(255,255,255,.07); --lens:rgba(255,255,255,.13); --rim:.55;
+      --glass-shadow:0 12px 32px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.25),inset 0 1px 1px rgba(255,255,255,.3),inset 0 -1px 1px rgba(255,255,255,.08),inset 0 0 16px rgba(255,255,255,.05);
+      --shadow:0 1px 0 rgba(255,255,255,.04) inset;
+      --focus:0 0 0 3px rgba(255,138,80,.45);
+    }
+  }
+  @media (prefers-contrast: more){
+    :root{ --stroke:rgba(30,20,10,.35); --muted:#3f3833; --surface:#ffffff; --glass:rgba(255,255,255,.92) }
+  }
+  @media (prefers-contrast: more) and (prefers-color-scheme: dark){
+    :root{ --stroke:rgba(255,255,255,.4); --muted:#d6cfc9; --surface:#211a17; --glass:rgba(33,26,23,.94) }
+  }
+
+  /* ---------- Base ---------- */
+  *{box-sizing:border-box}
+  /* Apple continuous corners: a superellipse curve instead of a plain circular arc.
+     Capsules (999px) keep round ends, as in iOS. */
+  :root{--r-card:26px}
+  .card,.tile,.status-icon,.ficon,.stat,.chip,.empty .big,.course-row input,.field,.task{corner-shape:superellipse(1.6)}
+  html,body{margin:0}
+  html{overflow:hidden}
+  body{width:380px;height:580px;overflow:hidden;position:relative;color:var(--text);background:var(--bg);
+    font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;accent-color:var(--accent)}
+  /* Aurora: brand color lives in the content layer, behind everything */
+  body::before,body::after{content:"";position:absolute;left:0;right:0;pointer-events:none}
+  body::before{top:0;height:65%;
+    background:radial-gradient(45% 55% at 25% 30%,var(--aurora-1),transparent 70%),radial-gradient(40% 50% at 80% 20%,var(--aurora-2),transparent 70%),radial-gradient(50% 45% at 60% 70%,var(--aurora-3),transparent 70%);
+    filter:blur(10px)}
+  /* Second glow near the bottom so the glass tab bar has color to refract */
+  body::after{bottom:0;height:45%;background:radial-gradient(50% 60% at 20% 90%,var(--aurora-1),transparent 70%),radial-gradient(45% 55% at 85% 100%,var(--aurora-3),transparent 70%);opacity:.7}
+  button,input,select{font:inherit;color:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:none;box-shadow:var(--focus)}
+  svg{width:18px;height:18px;flex:none}
+
+  /* ---------- Header ---------- */
+  header{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:16px 20px 0}
+  .brand{font:700 17px/1 -apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;letter-spacing:-.3px;display:flex;align-items:center;gap:2px}
+  .brand i{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;padding:0 1px}
+  .pill{position:relative;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:600;color:var(--text)}
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--muted)}
+  .pill.ok .dot{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+  .pill.err{color:var(--danger)} .pill.err .dot{background:var(--danger);box-shadow:0 0 0 3px var(--danger-soft)}
+
+  /* ---------- Content ---------- */
+  main{position:absolute;top:44px;bottom:0;left:0;right:0;overflow-y:auto;padding:8px 20px 104px;z-index:1}
+  /* Top scroll edge: content fades out under the header instead of being cut */
+  main{-webkit-mask:linear-gradient(transparent,#000 18px);mask:linear-gradient(transparent,#000 18px)}
+  .view{display:none}.view.active{display:block;animation:in .35s cubic-bezier(.2,.8,.2,1)}
+  @keyframes in{from{opacity:0;transform:translateY(6px)}}
+  .eyebrow{display:flex;align-items:center;gap:6px;color:var(--accent);font-size:12px;font-weight:600;margin:10px 0 2px}
+  .eyebrow svg{width:14px;height:14px}
+  h1{font:700 26px/1.15 -apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;letter-spacing:-.6px;margin:0 0 14px}
+  .head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+
+  .card{background:var(--surface);border:1px solid var(--stroke);border-radius:var(--r-card);box-shadow:var(--shadow);padding:16px}
+  .section{font-size:13px;font-weight:600;color:var(--muted);margin:22px 4px 8px}
+
+  /* Hero: Moodle → Notion flow */
+  .hero{display:flex;align-items:center;justify-content:center;gap:0;height:88px;margin-bottom:10px}
+  .tile{width:48px;height:48px;border-radius:11px;display:grid;place-items:center;font:800 23px/1 Georgia,serif;background:#fff;
+    box-shadow:0 8px 20px rgba(60,30,10,.12),0 0 0 1px rgba(0,0,0,.04)}
+  .tile.m{color:#f98012}
+  .tile.n{color:#111;box-shadow:0 8px 20px rgba(60,30,10,.12),0 0 0 2px #111 inset}
+  .flow{position:relative;width:96px;height:2px;margin:0 14px;border-radius:2px;background:linear-gradient(90deg,#f98012,#d4325f,#7c5cff);opacity:.55}
+  .flow i{position:absolute;top:-3px;left:0;width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 10px 2px rgba(255,106,43,.8);opacity:0}
+  .syncing .flow{opacity:1}
+  .syncing .flow i{animation:travel 1.4s cubic-bezier(.45,0,.55,1) infinite;opacity:1}
+  .syncing .flow i:nth-child(2){animation-delay:.47s}.syncing .flow i:nth-child(3){animation-delay:.94s}
+  @keyframes travel{0%{left:0;opacity:0}15%{opacity:1}85%{opacity:1}100%{left:calc(100% - 8px);opacity:0}}
+
+  /* Status card */
+  .status-row{display:flex;align-items:center;gap:12px}
+  .status-icon{width:36px;height:36px;border-radius:8px;display:grid;place-items:center;flex:none;background:var(--fill);color:var(--muted)}
+  .status-icon.ok{background:var(--ok-soft);color:var(--ok)}
+  .status-icon.err{background:var(--danger-soft);color:var(--danger)}
+  .status-title{font-size:15px;font-weight:600;letter-spacing:-.1px}
+  .status-sub{color:var(--muted);font-size:12px}
+  .err-text{margin-top:10px;font-size:12px;color:var(--text);white-space:pre-line;unicode-bidi:plaintext}
+  .err-text:empty{display:none}
+  .stats{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;padding-left:48px}
+  .stats:empty{display:none}
+  .stat{display:inline-flex;align-items:center;gap:5px;background:var(--fill);border-radius:8px;padding:4px 8px;font-size:11.5px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
+  .stat b{color:var(--text);font-weight:700}
+  details.hidden-notes{margin:10px 0 0 48px;font-size:12px;color:var(--muted)}
+  details.hidden-notes summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;font-weight:600}
+  details.hidden-notes summary::-webkit-details-marker{display:none}
+  details.hidden-notes summary svg{width:12px;height:12px;transition:transform .2s}
+  details.hidden-notes[open] summary svg{transform:rotate(90deg)}
+  details.hidden-notes .hn{margin:8px 0 0 18px}
+  details.hidden-notes .hn bdi{display:block;color:var(--text);font-weight:500;text-align:start}
+
+  /* Buttons */
+  .primary{position:relative;width:100%;margin-top:14px;border:0;border-radius:999px;height:50px;color:#fff;font-weight:650;font-size:15px;letter-spacing:-.1px;
+    background:var(--grad);display:flex;gap:10px;align-items:center;justify-content:center;overflow:hidden;
+    box-shadow:0 10px 28px -8px rgba(224,74,22,.6),inset 0 1px 1px rgba(255,255,255,.55),inset 0 -1px 2px rgba(0,0,0,.18),inset 0 0 12px rgba(255,255,255,.12);transition:transform .25s cubic-bezier(.3,1.4,.5,1),box-shadow .2s}
+  .primary:hover{transform:scale(1.015)}
+  .primary:active{transform:scale(.97)}
+  .primary::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.35) 50%,transparent 70%);transform:translateX(-100%)}
+  .primary.spin::after{animation:shimmer 1.6s ease-in-out infinite}
+  @keyframes shimmer{to{transform:translateX(100%)}}
+  .primary:disabled{cursor:default}
+  .primary.small{height:40px;font-size:14px;margin-top:14px}
+  .spin svg{animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .ghost{position:relative;color:var(--text);border-radius:999px;height:34px;padding:0 15px;
+    display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap;transition:transform .2s cubic-bezier(.3,1.4,.5,1)}
+  .ghost:hover{transform:scale(1.04)}
+  .ghost:active{transform:scale(.97)}
+  .ghost svg{width:15px;height:15px;color:var(--accent)}
+  .ghost:disabled{opacity:.6;cursor:default}
+
+  .interval{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:16px;color:var(--muted);font-size:13px}
+  select.pill-select{appearance:none;border:1px solid var(--stroke);background:var(--surface);color:var(--text);font-weight:600;font-size:13px;
+    height:30px;padding:0 28px 0 12px;border-radius:999px;cursor:pointer;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none' stroke='%23e04a16' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;background-position:right 11px center}
+
+  /* Assignments */
+  .updated{color:var(--muted);font-size:12px;margin:-12px 0 4px}
+  .task{display:block;text-decoration:none;color:inherit;margin-bottom:10px;padding:14px 14px 12px;transition:transform .15s,border-color .15s}
+  .task:hover{border-color:var(--accent-soft);transform:translateY(-1px)}
+  .task .top{display:flex;gap:10px;align-items:flex-start}
+  .task .dot{width:9px;height:9px;border-radius:50%;margin-top:6px;flex:none;background:var(--faint)}
+  .task .dot.hot{background:var(--danger);box-shadow:0 0 0 3px var(--danger-soft)}
+  .task .dot.warm{background:var(--warn);box-shadow:0 0 0 3px var(--warn-soft)}
+  .task .name{font-weight:600;font-size:14px;flex:1;min-width:0;overflow-wrap:anywhere}
+  .chip{font-size:11.5px;font-weight:650;border-radius:8px;padding:3px 8px;white-space:nowrap;background:var(--fill);color:var(--muted)}
+  .chip.hot{background:var(--danger-soft);color:var(--danger)}
+  .chip.warm{background:var(--warn-soft);color:var(--warn)}
+  .task .meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 0 19px;color:var(--muted);font-size:12px}
+  .task .meta span{display:inline-flex;align-items:center;gap:5px;min-width:0}
+  .task .meta svg{width:13px;height:13px}
+  .empty{text-align:center;color:var(--muted);padding:28px 16px}
+  .empty .big{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 10px;border-radius:12px;background:var(--accent-soft);color:var(--accent)}
+  .empty .big svg{width:24px;height:24px}
+  .empty strong{display:block;color:var(--text);font-size:15px;margin-bottom:2px}
+
+  /* Settings */
+  .form{padding:4px 0}
+  .field{display:flex;align-items:center;gap:12px;padding:10px 16px;position:relative}
+  .field + .field::before{content:"";position:absolute;top:0;left:56px;right:0;border-top:1px solid var(--stroke)}
+  .ficon{width:28px;height:28px;border-radius:6.5px;display:grid;place-items:center;flex:none;color:#fff}
+  .ficon svg{width:15px;height:15px}
+  .fbody{flex:1;min-width:0}
+  .fbody span{display:block;font-size:11.5px;font-weight:600;color:var(--muted)}
+  .fbody input{width:100%;border:0;background:none;padding:1px 0;font-size:13px;color:var(--text);outline:none}
+  .fbody input::placeholder{color:var(--faint)}
+  .field:focus-within{background:var(--accent-soft)}
+  .form .field:first-child:focus-within{border-radius:var(--r-card) var(--r-card) 0 0}.form .field:last-child:focus-within{border-radius:0 0 var(--r-card) var(--r-card)}
+  .note{color:var(--muted);font-size:11.5px;margin:8px 6px 0;line-height:1.5}
+  .msg{font-size:12px;margin:10px 6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .msg:empty{display:none}
+  .msg.ok{color:var(--ok)}.msg.err{color:var(--danger)}
+  .course{position:relative}
+  .course + .course::before,.others::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:1px solid var(--stroke)}
+  .others{position:relative}
+  .course > summary,.others > summary{display:flex;align-items:center;gap:10px;padding:11px 16px;cursor:pointer;list-style:none}
+  .course > summary::-webkit-details-marker,.others > summary::-webkit-details-marker{display:none}
+  .course > summary svg{width:13px;height:13px;flex:none;color:var(--muted);transition:transform .15s}
+  .course[open] > summary svg{transform:rotate(90deg)}
+  .others > summary{color:var(--muted);font-size:12.5px;font-weight:600}
+  .c-title{flex:1;min-width:0}
+  .c-name{display:block;overflow-wrap:anywhere}
+  .c-sub{display:block;color:var(--accent);font-size:11.5px;margin-top:2px;overflow-wrap:anywhere}
+  .c-body{padding:0 16px 14px}
+  .c-head{font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 6px}
+  .c-head ~ .c-head{margin-top:16px}
+  .c-help{margin:0 0 8px;color:var(--muted);font-size:11.5px;line-height:1.45}
+  .c-line{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12.5px}
+  .c-line[hidden]{display:none}
+  .c-line span{flex:none}
+  .c-line input,.c-line select{height:28px;border:1px solid var(--stroke);border-radius:9px;background:var(--fill);color:var(--text);font:inherit;font-variant-numeric:tabular-nums}
+  .c-line input[type=number]{width:54px;text-align:center}
+  .c-line input[type=text],.c-line select{flex:1;min-width:0;padding:0 8px}
+  .c-line input::placeholder{color:var(--muted)}
+  .c-preview{font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.45;overflow-wrap:anywhere}
+  .c-preview.err{color:var(--danger)}
+  .c-preview:empty{display:none}
+  .saved{color:var(--ok);font-size:12px;margin:8px 6px 0}
+  .saved:empty{display:none}
+  .reset{display:flex;align-items:center;gap:12px}
+  .reset p{margin:0;flex:1;color:var(--muted);font-size:12px}
+
+  /* ---------- Liquid Glass material (controls only) ---------- */
+  .lg{isolation:isolate;background:var(--glass);box-shadow:var(--glass-shadow);border:0;
+    -webkit-backdrop-filter:url(#lg-refract) blur(4px) saturate(180%) brightness(1.04);backdrop-filter:url(#lg-refract) blur(4px) saturate(180%) brightness(1.04)}
+  /* Specular rim: bright on the top-left edge, fading around, catching light again bottom-right */
+  .lg::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:1;opacity:var(--rim);
+    background:linear-gradient(140deg,rgba(255,255,255,.95),rgba(255,255,255,.25) 28%,rgba(255,255,255,0) 50%,rgba(255,255,255,.15) 75%,rgba(255,255,255,.6));
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+
+  /* ---------- Liquid Glass tab bar (floating functional layer) ---------- */
+  nav{position:absolute;left:18px;right:18px;bottom:14px;z-index:5;display:flex;padding:4px;border-radius:999px}
+  nav button{position:relative;z-index:2;flex:1;border:0;background:none;border-radius:999px;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    color:var(--text);font-size:11px;font-weight:600;transition:color .25s}
+  nav button svg{width:21px;height:21px}
+  nav button[aria-selected="true"]{color:var(--accent)}
+  /* Selected tab: a glass droplet that slides between tabs */
+  .lens{position:absolute;z-index:1;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/3);border-radius:999px;
+    background:var(--lens);box-shadow:inset 0 1px 1px rgba(255,255,255,.6),inset 0 -1px 1px rgba(255,255,255,.15),0 2px 8px rgba(0,0,0,.08);
+    transition:transform .5s cubic-bezier(.3,1.35,.45,1)}
+  /* Scroll edge: a light blur band where content meets the bar (not a solid fade) */
+  .edge{position:absolute;left:0;right:0;bottom:0;height:56px;z-index:4;pointer-events:none;
+    -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);
+    -webkit-mask:linear-gradient(transparent,#000 70%);mask:linear-gradient(transparent,#000 70%)}
+
+  /* ---------- Apple-Intelligence-style edge glow while syncing ---------- */
+  .glow{position:absolute;inset:0;z-index:10;pointer-events:none;opacity:0;transition:opacity .5s}
+  .glow::before,.glow::after{content:"";position:absolute;inset:0;padding:3px;border-radius:inherit;
+    background:conic-gradient(from var(--a),#ff6a2b,#ff3d81,#a35cff,#3d9bff,#ffb340,#ff6a2b);
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+    animation:rot 3s linear infinite}
+  .glow::after{padding:10px;filter:blur(14px);opacity:.7}
+  body.syncing .glow{opacity:1}
+  @keyframes rot{to{--a:360deg}}
+
+  @media (prefers-reduced-motion: reduce){
+    .view.active,.glow::before,.glow::after,.primary.spin::after,.syncing .flow i{animation:none}
+    .lens,.ghost,.primary{transition:none}
+    .spin svg{animation-duration:3s}
+    .syncing .flow i:first-child{opacity:1;left:calc(50% - 4px)}
+  }
+  @media (prefers-reduced-transparency: reduce){
+    .lg,.edge{backdrop-filter:none;-webkit-backdrop-filter:none}
+    .lg{background:var(--surface-solid)} .card{background:var(--surface-solid)}
+  }
+
+  /* Opened as a full tab (options page): center the panel. */
+  @media (min-width:600px){
+    html{min-height:100%;background:var(--bg)}
+    body{margin:40px auto;border-radius:34px;corner-shape:superellipse(1.6);box-shadow:0 0 0 1px var(--stroke),0 30px 80px rgba(60,30,10,.18);height:720px}
+    .glow{border-radius:34px;corner-shape:superellipse(1.6)}
+  }
+</style></head><body>
+
+<!-- Liquid Glass refraction: neutral in the middle, bends the backdrop at the edges -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="lg-refract" x="0" y="0" width="1" height="1" primitiveUnits="objectBoundingBox" color-interpolation-filters="sRGB">
+    <feImage href="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r'%3E%3Cstop stop-color='%23000'/%3E%3Cstop offset='1' stop-color='%23f00'/%3E%3C/linearGradient%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop stop-color='%23000'/%3E%3Cstop offset='1' stop-color='%230f0'/%3E%3C/linearGradient%3E%3Cfilter id='b'%3E%3CfeGaussianBlur stdDeviation='4'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='100' height='100' fill='url(%23r)'/%3E%3Crect width='100' height='100' fill='url(%23g)' style='mix-blend-mode:screen'/%3E%3Crect x='10' y='14' width='80' height='72' rx='26' fill='%23808000' filter='url(%23b)'/%3E%3C/svg%3E" x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="map"/>
+    <feDisplacementMap in="SourceGraphic" in2="map" scale="0.12" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6M9 18h4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6.5A2.5 2.5 0 0 0 4 21.5 2.5 2.5 0 0 0 6.5 24"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M19 4l2 2"/></symbol>
+  <symbol id="i-page" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+</svg>
+
+<header>
+  <div class="brand">Moodle<i>→</i>Notion</div>
+  <span class="pill lg" id="pill"><span class="dot"></span><span id="pillText">Not synced</span></span>
+</header>
+
+<main>
+  <section class="view active" id="view-sync" role="tabpanel">
+    <div class="eyebrow"><svg aria-hidden="true"><use href="#i-spark"/></svg>Automatic deadline sync</div>
+    <h1>Sync Assignments</h1>
+
+    <div class="card hero" id="hero" aria-hidden="true">
+      <div class="tile m">m</div>
+      <div class="flow"><i></i><i></i><i></i></div>
+      <div class="tile n">N</div>
+    </div>
+
+    <div class="card" id="statusCard">
+      <div class="status-row">
+        <span class="status-icon" id="statusBadge"><svg aria-hidden="true"><use href="#i-clock"/></svg></span>
+        <div style="flex:1;min-width:0">
+          <div class="status-title" id="statusTitle" aria-live="polite">Not synced yet</div>
+          <div class="status-sub" id="statusSub">Tap Sync Now to pull your Moodle deadlines.</div>
+        </div>
+      </div>
+      <div class="err-text" id="statusErr"></div>
+      <div class="stats" id="statusStats"></div>
+      <details class="hidden-notes" id="hiddenNotes" hidden>
+        <summary><svg aria-hidden="true"><use href="#i-chev"/></svg><span id="hiddenSummary"></span></summary>
+        <div id="hiddenList"></div>
+      </details>
+    </div>
+
+    <button class="primary" id="syncBtn"><svg aria-hidden="true"><use href="#i-sync"/></svg><span>Sync Now</span></button>
+    <div class="interval">Checks for new work
+      <select class="pill-select" id="interval" aria-label="Sync interval">
+        <option value="60">every hour</option><option value="120">every 2 hours</option><option value="180">every 3 hours</option>
+        <option value="360">every 6 hours</option><option value="720">every 12 hours</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="view" id="view-tasks" role="tabpanel">
+    <div class="eyebrow"><svg aria-hidden="true"><use href="#i-cal"/></svg>Deadlines</div>
+    <div class="head">
+      <h1>Upcoming</h1>
+      <button class="ghost lg" id="refreshBtn"><svg aria-hidden="true"><use href="#i-sync"/></svg>Refresh</button>
+    </div>
+    <div class="updated" id="updated"></div>
+    <div id="taskList"></div>
+  </section>
+
+  <section class="view" id="view-settings" role="tabpanel">
+    <div class="eyebrow"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</div>
+    <h1>Your Setup</h1>
+
+    <div class="card form" style="padding:4px 0">
+      <label class="field"><span class="ficon" style="background:#f98012"><svg aria-hidden="true"><use href="#i-link"/></svg></span>
+        <span class="fbody"><span>Moodle URL</span><input id="moodleUrl" placeholder="https://moodle.your-university.edu" autocomplete="off" spellcheck="false"></span></label>
+      <label class="field"><span class="ficon" style="background:#2b2b2b"><svg aria-hidden="true"><use href="#i-key"/></svg></span>
+        <span class="fbody"><span>Notion integration secret</span><input id="notionToken" type="password" placeholder="ntn_… or secret_…" autocomplete="off"></span></label>
+      <label class="field"><span class="ficon" style="background:#5b5bd6"><svg aria-hidden="true"><use href="#i-page"/></svg></span>
+        <span class="fbody"><span>Notion page or database link</span><input id="notionPageUrl" placeholder="https://www.notion.so/…" autocomplete="off" spellcheck="false"></span></label>
+      <label class="field"><span class="ficon" style="background:#0a84ff"><svg aria-hidden="true"><use href="#i-table"/></svg></span>
+        <span class="fbody"><span>Database name on that page (optional)</span><input id="databaseTitle" placeholder="Empty = the first database on the page" autocomplete="off"></span></label>
+      <label class="field"><span class="ficon" style="background:#d4325f"><svg aria-hidden="true"><use href="#i-history"/></svg></span>
+        <span class="fbody"><span>Include overdue items up to (days)</span><input id="lookbackDays" type="number" min="0" max="60"></span></label>
+    </div>
+    <p class="note">Changes save as you type. Create a secret at notion.so/profile/integrations, then on your Notion page open ••• → Connections and add it.</p>
+    <button class="primary small" id="testBtn"><svg aria-hidden="true"><use href="#i-spark"/></svg><span>Test Connection</span></button>
+    <div class="msg" id="formMsg" aria-live="polite"></div>
+
+    <div class="section">Courses</div>
+    <div class="card" style="padding:4px 0" id="courseList"></div>
+    <p class="note">Tap a course to set it up. Courses you starred in Moodle are listed first. Missing a course? Open its page in Moodle once, then come back here. <span id="coursesStat"></span></p>
+    <div class="msg err" id="coursesErr"></div>
+    <div class="saved" id="saved" aria-live="polite"></div>
+
+    <div class="section">Deleted rows</div>
+    <div class="card reset">
+      <p>Rows you delete in Notion are not re-created.</p>
+      <button class="ghost lg" id="resetBtn"><svg aria-hidden="true"><use href="#i-undo"/></svg>Re-Add All</button>
+    </div>
+    <div class="saved" id="resetMsg" aria-live="polite"></div>
+  </section>
+</main>
+
+<div class="edge" aria-hidden="true"></div>
+<nav class="lg" role="tablist" aria-label="Sections">
+  <span class="lens" id="lens" aria-hidden="true"></span>
+  <button role="tab" data-go="sync" aria-selected="true"><svg aria-hidden="true"><use href="#i-sync"/></svg>Sync</button>
+  <button role="tab" data-go="tasks" aria-selected="false"><svg aria-hidden="true"><use href="#i-list"/></svg>Assignments</button>
+  <button role="tab" data-go="settings" aria-selected="false"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</button>
+</nav>
+<div class="glow" aria-hidden="true"></div>
+<script src="popup.js"></script>
+</body></html>
