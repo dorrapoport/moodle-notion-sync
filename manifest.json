@@ -3,10 +3,24 @@
   "name": "Moodle → Notion Sync",
   "version": "1.0.0",
   "description": "Syncs your upcoming Moodle deadlines into a Notion database.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": ["storage", "alarms", "scripting", "tabs"],
   "host_permissions": ["https://api.notion.com/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": { "service_worker": "background.js" },
-  "action": { "default_popup": "popup.html", "default_title": "Moodle → Notion Sync" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Moodle → Notion Sync",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
   "options_page": "popup.html"
 }
