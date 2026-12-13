@@ -69,6 +69,7 @@ async function renderStatus() {
 
   const hidden = Object.values(lastSync.hiddenByCourse || {});
   const parts = [["Added", lastSync.created], ["Updated", lastSync.updated], ["Skipped", lastSync.skipped]];
+  if (lastSync.completed) parts.push(["Done", lastSync.completed]);
   if (lastSync.hidden && !hidden.length) parts.push(["Hidden", lastSync.hidden]);
   for (const [k, v] of parts) {
     const s = el("span", "stat", k + " ");
@@ -190,6 +191,7 @@ async function renderTasks() {
 let savedTimer;
 const normName = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 const shortDate = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+const weeksText = (n) => (n === 1 ? "week" : `${n} weeks`);
 const peeking = {}; // courseId -> promise, while the course page is being read
 
 // Ask Moodle for the up-to-date course list each time Settings opens (at most once every 20 s).
@@ -234,6 +236,7 @@ async function renderCourses() {
     const row = el("details", "course");
     row.dataset.courseId = id;
     row.dataset.start = rule.start || 1;
+    row.delays = { ...rule.delays }; // item name -> weeks
     row.open = wasOpen.has(id);
 
     // --- collapsed line: name + what is set up
@@ -247,7 +250,7 @@ async function renderCourses() {
       bits.push(info && info.error ? "Couldn't read the course page"
         : info && info.left ? `Next exercise: ${info.next} · ${shortDate(info.nextAt)}`
         : info && info.matched ? "Up to date · waiting for the next upload"
-        : "One exercise a week");
+        : `One exercise every ${weeksText(rule.every || 1)}`);
     }
     if (bits.length) title.append(Object.assign(el("span", "c-sub", bits.join(" · ")), { dir: "auto" }));
     sum.append(title);
@@ -270,7 +273,7 @@ async function renderCourses() {
     body.append(line("Sync only tasks due in the next", horizon, "days"));
 
     body.append(el("div", "c-head", "Exercises without a deadline"));
-    body.append(el("p", "c-help", "For exercise sheets that are just files on the course page. They are added to Notion one at a time, so you get one per week even if all of them are already uploaded."));
+    body.append(el("p", "c-help", "For exercise sheets that are just files on the course page. They are added to Notion one at a time, at the pace you choose, even if all of them are already uploaded."));
     const match = input({ type: "text", dir: "auto", placeholder: "e.g. Homework", spellcheck: false, autocomplete: "off" }, "match");
     match.value = rule.match || "";
     body.append(line("Their names start with", match));
@@ -284,10 +287,21 @@ async function renderCourses() {
     const weekday = Object.assign(document.createElement("select"), { name: "weekday", onchange: saveCourses });
     for (let d = 0; d < 7; d++) weekday.add(new Option(new Date(2023, 0, 1 + d).toLocaleDateString(undefined, { weekday: "long" }), d)); // Jan 1 2023 was a Sunday
     weekday.value = String(rule.weekday != null ? rule.weekday : new Date().getDay());
-    const everyLine = line("Due every", weekday, "at 23:59");
-    const how = el("p", "c-help", "One exercise per week: each gets a deadline on that day, and the next one is added the day after.");
+    const everyLine = line("Due on", weekday, "at 23:59");
+    const every = Object.assign(document.createElement("select"), { name: "every" });
+    for (let n = 1; n <= 4; n++) every.add(new Option(`every ${weeksText(n)}`, n));
+    every.value = String(rule.every || 1);
+    const paceLine = line("One exercise", every);
+    const delayItem = document.createElement("select");
+    const delayItemLine = line("Postpone", delayItem);
+    const delay = document.createElement("select");
+    delay.add(new Option("no delay", 0));
+    for (let n = 1; n <= 4; n++) delay.add(new Option(n === 1 ? "1 week" : `${n} weeks`, n));
+    const delayLine = line("by", delay);
+    const how = el("p", "c-help", "The next exercise is added the day after a deadline. Postponing one moves all the ones after it too.");
     how.style.marginTop = "8px";
-    body.append(startLine, everyLine, how);
+    body.append(startLine, everyLine, paceLine, delayItemLine, delayLine, how);
+    const showDelay = () => { delay.value = String(row.delays[normName(delayItem.value)] || 0); };
     row.append(body);
 
     let peekError = "";
@@ -299,12 +313,19 @@ async function renderCourses() {
       start.textContent = "";
       hits.forEach((n, i) => start.add(new Option(n, i + 1)));
       if (hits.length) start.value = String(Math.min(Number(row.dataset.start) || 1, hits.length));
-      startLine.hidden = everyLine.hidden = how.hidden = !hits.length;
+      // Only the pending exercise and the ones after it can still be postponed.
+      const picked = delayItem.value;
+      const from = Math.max(hits.indexOf((watchInfo[id] || {}).current), (Number(start.value) || 1) - 1);
+      delayItem.textContent = "";
+      hits.slice(from).forEach((n) => delayItem.add(new Option(n, n)));
+      if (hits.indexOf(picked) >= from) delayItem.value = picked;
+      showDelay();
+      for (const l of [startLine, everyLine, paceLine, delayItemLine, delayLine, how]) l.hidden = !hits.length;
       preview.className = "c-preview" + (peekError && !items ? " err" : "");
       preview.textContent = !m ? ""
         : !items ? (peekError ? `Couldn't read the course page: ${peekError}` : "Reading the course page…")
         : !hits.length ? "Nothing on the course page fits."
-        : `These ${hits.length} will be added, one a week: ${hits.join(" · ")}`;
+        : `These ${hits.length} will be added, one every ${weeksText(Number(every.value))}: ${hits.join(" · ")}`;
     };
     const peek = async () => {
       if (courseItems[id] || peekError) return; // one attempt per opening, so a failure doesn't reopen Moodle on every keystroke
@@ -316,7 +337,14 @@ async function renderCourses() {
     let typing;
     match.addEventListener("input", () => { refresh(); peek(); clearTimeout(typing); typing = setTimeout(saveCourses, 700); });
     exclude.addEventListener("input", () => { refresh(); clearTimeout(typing); typing = setTimeout(saveCourses, 700); });
-    start.addEventListener("change", () => { row.dataset.start = start.value; saveCourses(); });
+    start.addEventListener("change", () => { row.dataset.start = start.value; refresh(); saveCourses(); });
+    every.addEventListener("change", () => { refresh(); saveCourses(); });
+    delayItem.addEventListener("change", showDelay);
+    delay.addEventListener("change", () => {
+      const key = normName(delayItem.value);
+      if (Number(delay.value)) row.delays[key] = Number(delay.value); else delete row.delays[key];
+      saveCourses();
+    });
     row.addEventListener("toggle", () => { if (row.open && match.value.trim()) { peekError = ""; refresh(); peek(); } });
     refresh();
     if (row.open && match.value.trim()) peek();
@@ -342,7 +370,8 @@ async function saveCourses() {
     if (h != null) courseHorizons[id] = h;
     const match = get("match").trim();
     if (match) {
-      courseWatch[id] = { match, start: Math.max(1, Number(row.dataset.start) || 1), weekday: Number(get("weekday")) };
+      courseWatch[id] = { match, start: Math.max(1, Number(row.dataset.start) || 1), weekday: Number(get("weekday")), every: Number(get("every")) || 1 };
+      if (Object.keys(row.delays).length) courseWatch[id].delays = row.delays;
       if (get("exclude").trim()) courseWatch[id].exclude = get("exclude").trim();
     }
   }

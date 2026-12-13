@@ -13,7 +13,7 @@ A Chrome extension that copies your upcoming Moodle deadlines into a Notion data
 ## What your Notion database needs
 
 - **Required:** a title column, a date column, and a text column. The text column gets the Moodle link and the course name, plus a small marker the extension uses to recognise its own rows. Without it, rows are added again on every sync.
-- **Optional:** a multi-select column (gets the course short name) and a checkbox column (left unticked on new rows).
+- **Optional:** a multi-select column (gets the course short name) and a checkbox column (left unticked on new rows, ticked when you submit the assignment in Moodle).
 
 Columns are found by type. If there are several of a type, one named "due", "notes" or "tags" is preferred. Any other column, such as a formula, is never touched.
 
@@ -22,6 +22,7 @@ Columns are found by type. If there are several of a type, one named "due", "not
 - It reads the same list as Moodle's Timeline block, using your logged-in Moodle session.
 - Tasks of one course that are due on the same day share one row.
 - Changed deadlines or names in Moodle update the existing row. Ticking a row done in Notion sticks.
+- When you submit an assignment in Moodle, the next sync ticks its row. If several tasks share the row, it is ticked once all of them are submitted. This covers Moodle assignments only, not quizzes or plain files, and only assignments that were synced before you submitted them.
 - Rows you delete in Notion are not re-created. If you clear the whole table, everything is re-created on the next sync. To bring back rows you deleted earlier, use "Re-Add All" in Settings.
 
 ## Limit a course to the coming days
@@ -34,7 +35,9 @@ Some courses post exercise sheets as plain files with no due date, so they never
 
 - **Matching.** Items match by the start of their name, ignoring upper and lower case, so "Solution to Homework 1" does not match "Homework". If solutions share the same start, for example "Homework 1 - Solution", put `Solution` under "But skip names containing". Several words can be separated by commas.
 - **One at a time.** The matching items form a queue, in the order they appear on the course page. Only one is in Notion at a time.
-- **Deadline.** You pick the weekday ("Due every"). Each item is due on that day at 23:59, and the next one is added the day after. The first item is due on the coming occurrence of that weekday, pushed a week if that is less than 3 days away.
+- **Deadline.** You pick the weekday ("Due on"). Each item is due on that day at 23:59, and the next one is added the day after. The first item is due on the coming occurrence of that weekday, pushed a week if that is less than 3 days away.
+- **Pace.** "One exercise" sets how often a new one comes: every week, or every 2, 3 or 4 weeks.
+- **Postponing.** Under "Postpone", pick an exercise and by how many weeks, for example Homework 7 by 1 week because its material is taught in week 8. Its date moves, and everything after it moves too. You can set this ahead of time, and "no delay" undoes it.
 - **Late uploads.** It works the same whether everything was uploaded in advance or arrives week by week. A newly uploaded item joins the end of the queue, and is added right away if nothing else is pending.
 - **Starting point.** "Start with" chooses which item comes first, for example the third if you already did the first two. Items marked as done in Moodle are skipped.
 - **Changing the rule.** Changing the text, the skipped words, the starting item or the weekday rebuilds the queue. Rows already in Notion stay, with their dates.

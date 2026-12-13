@@ -9,7 +9,7 @@ async function getSettings() {
     moodleUrl: "", notionToken: "", notionPageUrl: "",
     databaseTitle: "", databaseId: "", lookbackDays: 7, // databaseTitle is optional: empty = the first database on the page
     courseHorizons: {}, // courseId -> how many days ahead to include (missing = everything)
-    courseWatch: {},    // courseId -> { match, start, weekday }: course-page items whose name starts with `match` are handed out one per week, beginning with item number `start`, each due on `weekday` (0 = Sunday)
+    courseWatch: {},    // courseId -> { match, exclude, start, weekday, every, delays }: course-page items whose name starts with `match` are handed out one every `every` weeks, beginning with item number `start`, each due on `weekday` (0 = Sunday); `delays` maps an item's name to how many weeks it is postponed
     syncIntervalMin: DEFAULT_INTERVAL_MIN,
   });
 }
@@ -24,8 +24,9 @@ async function setStatus(text, ok = true) {
 
 // ---------------------------------------------------------------- Moodle
 // Runs INSIDE a Moodle tab (MAIN world) so it can use M.cfg.sesskey and the user's session.
-// Returns timeline events, the enrolled courses, and the course-page items of every watched course.
-async function fetchMoodleInPage(lookbackDays, watchIds) {
+// Returns timeline events, the enrolled courses, the course-page items of every watched course,
+// and which of the `tracked` assignments ({ eventId: { cmid } }) were submitted.
+async function fetchMoodleInPage(lookbackDays, watchIds, tracked) {
   const cfg = window.M && window.M.cfg;
   if (!cfg || !cfg.sesskey) return { error: "This tab doesn't look like a Moodle page." };
   const call = async (methodname, args) => {
@@ -68,6 +69,19 @@ async function fetchMoodleInPage(lookbackDays, watchIds) {
     }
   } catch (e) {
     return { error: `Moodle: ${e.message} (are you logged in?)` };
+  }
+
+  // Moodle drops an assignment from the timeline once it is submitted, but also when it is hidden or deleted.
+  // So for each one that disappeared, look for the "submitted" status on its own page (a CSS class, the same in every language).
+  const submitted = [];
+  const live = new Set(events.map((e) => String(e.id)));
+  for (const [id, t] of Object.entries(tracked || {}).filter(([id]) => !live.has(id)).slice(0, 25)) {
+    try {
+      const res = await fetch(`${cfg.wwwroot}/mod/assign/view.php?id=${t.cmid}`, { credentials: "same-origin" });
+      if (!res.ok) continue;
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      if (doc.querySelector(".submissionstatussubmitted")) submitted.push(id);
+    } catch (e) { /* try again on the next sync */ }
   }
 
   // Enrolled courses, so courses without any deadline still show up in Settings. Starred ones are listed first there.
@@ -118,7 +132,7 @@ async function fetchMoodleInPage(lookbackDays, watchIds) {
       catch (e2) { contents[id] = { error: e1.message || String(e1) }; }
     }
   }
-  return { events, courses: [...courses.values()], coursesError: courses.size ? "" : coursesError, courseStats, contents };
+  return { events, courses: [...courses.values()], coursesError: courses.size ? "" : coursesError, courseStats, contents, submitted };
 }
 
 function waitForTabLoad(tabId, timeoutMs = 30000) {
@@ -130,7 +144,7 @@ function waitForTabLoad(tabId, timeoutMs = 30000) {
   });
 }
 
-async function getMoodleData({ allowOpenTab, preferTabId, onlyCourse, listOnly }) {
+async function getMoodleData({ allowOpenTab, preferTabId, onlyCourse, listOnly, tracked = {} }) {
   const s = await getSettings();
   if (!s.moodleUrl) throw new Error("Set your Moodle URL in the extension options.");
   const base = moodleBase(s.moodleUrl);
@@ -151,7 +165,7 @@ async function getMoodleData({ allowOpenTab, preferTabId, onlyCourse, listOnly }
   try {
     const [res] = await chrome.scripting.executeScript({
       target: { tabId }, world: "MAIN", func: fetchMoodleInPage,
-      args: [Number(s.lookbackDays) || 7, listOnly ? [] : onlyCourse ? [String(onlyCourse)] : Object.keys(s.courseWatch || {}).filter((id) => (s.courseWatch[id].match || "").trim())],
+      args: [Number(s.lookbackDays) || 7, listOnly ? [] : onlyCourse ? [String(onlyCourse)] : Object.keys(s.courseWatch || {}).filter((id) => (s.courseWatch[id].match || "").trim()), tracked],
     });
     const out = res && res.result;
     if (!out) throw new Error("Could not read Moodle page.");
@@ -389,7 +403,8 @@ async function refreshCourses() {
 // ---------------------------------------------------------------- Watched course items
 // For work that has no deadline in Moodle (e.g. exercise sheets uploaded as PDFs, often all at once):
 // the course-page items whose name starts with the course's text form a queue, in page order.
-// One item is out at a time. Each is due on the course's chosen weekday at 23:59; the next one arrives the day after.
+// One item is out at a time. Each is due on the course's chosen weekday at 23:59, every 1 or more weeks; the next one arrives the day after.
+// Postponing an item moves everything after it too, because the next one waits for its deadline.
 const normName = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 const dayStamp = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const stampDate = (stamp, plusDays = 0) => { const [y, m, d] = stamp.split("-").map(Number); return new Date(y, m - 1, d + plusDays); };
@@ -400,6 +415,8 @@ const watchRule = (rule) => {
     exclude: String((rule && rule.exclude) || "").split(",").map(normName).filter(Boolean), // names containing any of these are left out
     start: Math.max(1, Math.floor(Number(rule && rule.start)) || 1),
     weekday: rule && rule.weekday != null && wd >= 0 && wd <= 6 ? Math.floor(wd) : new Date().getDay(),
+    every: Math.max(1, Math.floor(Number(rule && rule.every)) || 1),
+    delayOf: (name) => Math.max(0, Math.floor(Number(((rule && rule.delays) || {})[normName(name)])) || 0),
   };
 };
 
@@ -414,7 +431,7 @@ async function watchedEvents({ contents, courseWatch, courses, events, lookbackD
 
   for (const cid of Object.keys(watchState)) if (!watchRule(courseWatch[cid]).match) delete watchState[cid];
   for (const [cid, raw] of Object.entries(courseWatch)) {
-    const { match, exclude, start, weekday } = watchRule(raw);
+    const { match, exclude, start, weekday, every, delayOf } = watchRule(raw);
     const c = contents[cid];
     if (!match || !c) continue;
     if (c.error) { watchInfo[cid] = { error: c.error }; continue; }
@@ -424,6 +441,19 @@ async function watchedEvents({ contents, courseWatch, courses, events, lookbackD
     if (!st || st.key !== key) {
       // New or changed rule: start at item number `start`. Items already handed out stay as they are.
       st = { key, skipped: hits.slice(0, start - 1).map((it) => it.id), released: [], lastDue: "" };
+    }
+    // The latest item handed out follows its delay setting; earlier ones are history.
+    const latest = hits.filter((it) => watchItems[it.id]).sort((a, b) => watchItems[b.id].timesort - watchItems[a.id].timesort)[0];
+    if (latest) {
+      const w = watchItems[latest.id];
+      const change = delayOf(latest.name) - (w.delay || 0);
+      if (change) {
+        const due = new Date(w.timesort * 1000);
+        due.setDate(due.getDate() + change * 7);
+        w.timesort = Math.floor(due.getTime() / 1000);
+        w.delay = delayOf(latest.name);
+        if (st.released.includes(latest.id)) st.lastDue = dayStamp(due);
+      }
     }
     const passed = new Set([...st.skipped, ...st.released]);
     const queue = hits.filter((it) => !passed.has(it.id));
@@ -439,10 +469,15 @@ async function watchedEvents({ contents, courseWatch, courses, events, lookbackD
       if (it.done) { st.skipped.push(it.id); continue; } // already marked done in Moodle
       let ahead = ((weekday - new Date().getDay() + 6) % 7) + 1; // next occurrence of the weekday, 1–7 days away
       if (ahead < 3) ahead += 7;                                  // …but never less than 3 days to do it
-      const due = stampDate(today, ahead);
+      if (every > 1 && st.lastDue) { // keep the rhythm: a whole number of rounds after the previous deadline
+        const weeks = () => Math.round((stampDate(today, ahead) - stampDate(st.lastDue)) / (7 * 86400000));
+        while (weeks() < 1 || weeks() % every) ahead += 7;
+      }
+      const delay = delayOf(it.name);
+      const due = stampDate(today, ahead + delay * 7);
       st.lastDue = dayStamp(due);
       due.setHours(23, 59, 0, 0);
-      watchItems[it.id] = { courseId: Number(cid), timesort: Math.floor(due.getTime() / 1000) };
+      watchItems[it.id] = { courseId: Number(cid), timesort: Math.floor(due.getTime() / 1000), delay };
       st.released.push(it.id);
     }
     // Leftovers from an earlier version of this rule (another starting item, say) are no longer ours to show.
@@ -450,7 +485,8 @@ async function watchedEvents({ contents, courseWatch, courses, events, lookbackD
     for (const it of hits) if (watchItems[it.id]) Object.assign(watchItems[it.id], { name: it.name, url: it.url });
     watchState[cid] = st;
     const nextAt = stampDate(st.lastDue || today, 1);
-    watchInfo[cid] = { matched: hits.length, left: queue.length, next: queue.length ? queue[0].name : "", nextAt: nextAt.getTime() };
+    const current = hits.find((it) => it.id === st.released[st.released.length - 1]);
+    watchInfo[cid] = { current: current && st.lastDue >= today ? current.name : "", matched: hits.length, left: queue.length, next: queue.length ? queue[0].name : "", nextAt: nextAt.getTime() };
   }
 
   const out = [];
@@ -475,7 +511,9 @@ function runSync(opts) {
 
 async function doSync({ allowOpenTab = false, preferTabId } = {}) {
   try {
-    const data = await getMoodleData({ allowOpenTab, preferTabId });
+    // Assignments that have a row in Notion: event id -> { cmid, timesort }
+    let { trackedAssigns = {} } = await chrome.storage.local.get("trackedAssigns");
+    const data = await getMoodleData({ allowOpenTab, preferTabId, tracked: trackedAssigns });
     if (data === null) return { skipped: true };
     const allEvents = data.events;
     await rememberCourses(data);
@@ -504,15 +542,30 @@ async function doSync({ allowOpenTab = false, preferTabId } = {}) {
     const synced = new Set(syncedIds);
     const archived = new Set();
 
-    let created = 0, updated = 0, merged = 0, skipped = 0;
+    let created = 0, updated = 0, merged = 0, skipped = 0, completed = 0;
     const groups = groupEvents(events);
+    const liveKeys = new Set(groups.map((g) => g.key));
+    const liveIds = new Set(events.map((e) => String(e.id)));
+    const oldKeyOf = new Map(); // event id -> the group it was in on the previous sync
+    for (const [k, ids] of Object.entries(groupIds)) for (const id of ids) oldKeyOf.set(id, k);
+    const reused = new Set(); // old group keys whose row moved to a new date
     for (const group of groups) {
       const ids = group.events.map((e) => String(e.id));
       const properties = buildGroupProperties(group, props);
       const legacy = [...new Map(ids.map((id) => eventPages.get(id)).filter(Boolean).map((p) => [p.id, p])).values()]
         .filter((p) => !archived.has(p.id));
       let page = groupPages.get(group.key);
-      const prevIds = new Set(groupIds[group.key] || []);
+      let prevIds = new Set(groupIds[group.key] || []);
+
+      // Tasks whose deadline moved to another day: their row still sits under the old date.
+      const oldKeys = [...new Set(ids.map((id) => oldKeyOf.get(id)))].filter((k) => k && k !== group.key && groupPages.has(k));
+      const vacated = oldKeys.filter((k) => !liveKeys.has(k) && !reused.has(k));
+      if (!page && vacated.length) {
+        const k = vacated.shift();
+        page = groupPages.get(k);
+        prevIds = new Set(groupIds[k]);
+        reused.add(k);
+      }
 
       if (!page && legacy.length) {
         // Migrate: reuse one old per-task row (keeps its checkbox), trash the rest.
@@ -525,6 +578,11 @@ async function doSync({ allowOpenTab = false, preferTabId } = {}) {
           if (l.id === page.id) continue;
           await notion(`/pages/${l.id}`, "PATCH", { archived: true });
           archived.add(l.id); merged++; await sleep(350);
+        }
+        for (const k of vacated) { // the whole old row joined this one
+          if (!groupIds[k].every((id) => ids.includes(id))) continue;
+          await notion(`/pages/${groupPages.get(k).id}`, "PATCH", { archived: true });
+          reused.add(k); merged++; await sleep(350);
         }
         const cur = page.properties;
         const curTitle = richPlain(cur[props.title].title);
@@ -539,7 +597,7 @@ async function doSync({ allowOpenTab = false, preferTabId } = {}) {
           await notion(`/pages/${page.id}`, "PATCH", { properties: patch });
           updated++; await sleep(350);
         }
-      } else if (ids.every((id) => synced.has(id))) {
+      } else if (!oldKeys.length && ids.every((id) => synced.has(id))) {
         skipped++; // you deleted it in Notion — don't bring it back
       } else {
         if (props.done) properties[props.done] = { checkbox: false };
@@ -550,6 +608,27 @@ async function doSync({ allowOpenTab = false, preferTabId } = {}) {
       groupIds[group.key] = ids;
     }
 
+    for (const k of reused) delete groupIds[k];
+
+    // Tick the rows whose tasks were all submitted in Moodle. Each row is ticked once, so unticking it by hand sticks.
+    const submitted = new Set(data.submitted || []);
+    for (const [k, ids] of Object.entries(groupIds)) {
+      if (!props.done || liveKeys.has(k) || !ids.length || !ids.every((id) => submitted.has(id))) continue;
+      const page = groupPages.get(k);
+      if (page && !page.properties[props.done].checkbox) {
+        await notion(`/pages/${page.id}`, "PATCH", { properties: { [props.done]: { checkbox: true } } });
+        completed++; await sleep(350);
+      }
+      ids.forEach((id) => delete trackedAssigns[id]);
+    }
+    for (const e of kept) {
+      const cm = e.modulename === "assign" && String(e.url).match(/\/mod\/assign\/view\.php\?(?:[^#]*&)?id=(\d+)/);
+      if (cm) trackedAssigns[e.id] = { cmid: cm[1], timesort: e.timesort };
+    }
+    const inRows = new Set(Object.values(groupIds).flat());
+    const trackFrom = Date.now() / 1000 - ((Number(lookbackDays) || 7) + 7) * 86400;
+    for (const [id, t] of Object.entries(trackedAssigns)) if (!inRows.has(id) || (!liveIds.has(id) && t.timesort < trackFrom)) delete trackedAssigns[id];
+
     // Forget groups older than 60 days.
     const cutoff = localDateTime(Date.now() / 1000 - 60 * 86400).slice(0, 10);
     for (const k of Object.keys(groupIds)) if ((k.split("_").pop() || "") < cutoff) delete groupIds[k];
@@ -559,10 +638,11 @@ async function doSync({ allowOpenTab = false, preferTabId } = {}) {
       courseId: e.courseId, course: e.course, courseFull: e.courseFull,
     }));
     await chrome.storage.local.set({
-      syncedIds: [...synced].slice(-2000), groupIds, lastSyncAt: Date.now(), upcoming,
-      lastSync: { at: Date.now(), fetched: allEvents.length, total: events.length, rows: groups.length, created, updated, skipped, hidden, hiddenByCourse },
+      syncedIds: [...synced].slice(-2000), groupIds, trackedAssigns, lastSyncAt: Date.now(), upcoming,
+      lastSync: { at: Date.now(), fetched: allEvents.length, total: events.length, rows: groups.length, created, updated, completed, skipped, hidden, hiddenByCourse },
     });
     const msg = `Synced ${events.length} Moodle item(s) into ${groups.length} row(s): ${created} new, ${updated} updated` +
+      (completed ? `, ${completed} marked done (submitted in Moodle)` : "") +
       (merged ? `, ${merged} duplicate row(s) merged (moved to Notion trash)` : "") +
       (skipped ? `, ${skipped} skipped (deleted in Notion)` : "") +
       (hidden ? `, ${hidden} hidden (beyond a course's days-ahead limit)` : "") + "." +
